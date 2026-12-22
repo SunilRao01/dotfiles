@@ -1,0 +1,522 @@
+#+title: Emacs Configuration
+#+PROPERTY: header-args :tangle "~/.emacs.d/init.el" :mkdirp yes
+
+This is the emacs configuration I use on my main linux machine. Tested using Emacs version 30.1 + 30.2.
+
+* Setup
+** Requirements
+The only thing you will need beforehand is the font "Liberation Mono" and "Source Code Pro". These are both fonts available on most popular Linux distributions, you will need to install them on your operating system.
+
+** Instructions
+To use this configuration, follow these steps:
+1. Install Emacs
+2. Clone "org" repo to home directory
+3. Navigate to "org/emacs.org"
+4. Run ~M-x org-babel-tangle~
+5. Restart Emacs
+6. Run ~M-x nerd-icons-install-fonts~ to update the fonts and icons needed
+7. Restart Emacs once more to have the icons/font changes applied
+8. Setup is now complete!
+ 
+* General
+** Basic Appearance
+#+begin_src emacs-lisp
+  ;; -*- lexical-binding: t; -*-
+
+  ;; Change default font
+  (custom-set-faces
+   '(default ((t (:family "Cascadia Mono" :slant normal :weight regular :height 140 :width normal)))))
+
+  (set-face-attribute 'fixed-pitch nil :font "Cascadia Code" :height 120)
+
+  ;; The default is 800 kilobytes.  Measured in bytes.
+  (setq gc-cons-threshold (* 50 1000 1000))
+
+  ;; Resolve the user's home directory portably (works on Windows even if HOME is unset)
+  (defvar sr/home-dir
+    (file-name-as-directory
+     (expand-file-name (or (getenv "HOME") (getenv "USERPROFILE") "~")))
+    "User home directory used for portable paths across machines.")
+
+  ;; Set default location for C-x C-f
+  (setq default-directory sr/home-dir)
+
+  ;; Enable ido mode
+  (setq ido-enable-flex-matching t)
+  (setq ido-everywhere t)
+  (ido-mode t)
+
+  ;; Display start up details on launch
+  (defun sr/display-startup-time ()
+    (message "Emacs loaded in %s with %d garbage collections."
+             (format "%.2f seconds"
+                     (float-time
+                      (time-subtract after-init-time before-init-time)))
+             gcs-done))
+
+  (add-hook 'emacs-startup-hook #'sr/display-startup-time)
+
+  ;; Make ESC quit prompts
+  (global-set-key (kbd "<escape>") 'keyboard-escape-quit)
+
+  ;; Initialize package sources
+  (require 'package)
+
+  (setq package-archives '(("melpa" . "https://melpa.org/packages/")
+  			 ("elpa" . "https://elpa.gnu.org/packages/")
+       			 ("nongnu" . "https://elpa.nongnu.org/nongnu/")))
+
+  (package-initialize)
+  (unless package-archive-contents
+    (package-refresh-contents))
+
+  (global-hl-line-mode 1)
+#+end_src
+
+** Package Installation
+#+begin_src emacs-lisp
+
+  ;; Initialize use-package on non-Linux platforms
+  (unless (package-installed-p 'use-package)
+    (package-install 'use-package))
+
+  (require 'use-package)
+  (setq use-package-always-ensure t)
+
+  (use-package auto-package-update
+    :custom
+    (auto-package-update-interval 7)
+    (auto-package-update-prompt-before-update t)
+    (auto-package-update-hide-results t)
+    :config
+    (auto-package-update-maybe)
+    (auto-package-update-at-time "09:00"))
+
+#+end_src
+
+** Toolbars
+#+begin_src emacs-lisp
+
+  (use-package no-littering)
+
+  ;; no-littering doesn't set this by default so we must place
+  ;; auto save files in the same path as it uses for sessions
+  (setq auto-save-file-name-transforms
+        `((".*" ,(no-littering-expand-var-file-name "auto-save/") t)))
+
+  (setq inhibit-startup-message t)
+
+  (scroll-bar-mode -1)        ; Disable visible scrollbar
+  (tool-bar-mode -1)          ; Disable the toolbar
+  (tooltip-mode -1)           ; Disable tooltips
+  (set-fringe-mode 10)        ; Give some breathing room
+
+  (menu-bar-mode -1)            ; Disable the menu bar
+
+  (setq scroll-step 1)
+  (setq scroll-conservatively 10000)
+  (setq auto-window-vscroll nil)
+
+
+  ;; Set up the visible bell
+  (setq visible-bell t)
+
+  (use-package swiper)
+
+#+end_src
+
+** Show Line Numbers and optional transparency
+#+begin_src emacs-lisp
+
+  (column-number-mode)
+  (global-display-line-numbers-mode t)
+
+  ;; Set frame transparency
+  (set-frame-parameter (selected-frame) 'fullscreen 'maximized)
+  (add-to-list 'default-frame-alist '(fullscreen . maximized))
+
+  ;; Disable line numbers for some modes
+  (dolist (mode '(org-mode-hook
+                  term-mode-hook
+                  shell-mode-hook
+  		dired-mode-hook
+  		treemacs-mode-hook
+                  eshell-mode-hook
+  		vterm-mode-hook))
+    (add-hook mode (lambda () (display-line-numbers-mode 0))))
+
+#+end_src
+
+* Packages
+** Verb
+REST Client
+#+begin_src emacs-lisp
+  (use-package verb)
+  (define-key org-mode-map (kbd "C-c C-r") verb-command-map)
+#+end_src
+
+** Org Roam
+My org roam files are synced with my personal Dropbox account, so change that to whichever path your org-roam files are stored in. 
+
+#+begin_src emacs-lisp
+
+  (use-package org-roam
+    :ensure t
+    :custom
+    (org-roam-directory (file-truename (expand-file-name "org-roam" sr/home-dir)))
+    (org-roam-completion-everywhere t)
+    :bind(("C-c n l" . org-roam-buffer-toggle)
+          ("C-c n f" . org-roam-node-find)
+          ("C-c n i" . org-roam-node-insert)
+          :map org-mode-map
+          ("C-M-i" . completion-at-point)
+        	:map org-roam-dailies-map
+        	("Y" . org-roam-dailies-capture-yesterday)
+        	("T" . org-roam-dailies-capture-tomorrow))
+    :bind-keymap
+    ("C-c n d" . org-roam-dailies-map)
+    :config
+    (require 'org-roam-dailies) ;; Ensure keymap is available
+    (when (file-directory-p org-roam-directory)
+      (org-roam-setup)))
+
+  (setq org-roam-dailies-capture-templates
+        '(("d" "default" entry "* %<%I:%M %p>: %?"
+        	 :if-new (file+head "%<%Y-%m-%d>.org" "#+title: %<%Y-%m-%d>\n"))))
+
+  (defun my-org-faces ()
+    (set-face-attribute 'org-level-1 nil :height 1.3)
+    (set-face-attribute 'org-level-2 nil :height 1.2)
+    (set-face-attribute 'org-level-3 nil :height 1.1)
+    (org-indent-mode)
+    (toggle-word-wrap)
+    (toggle-truncate-lines)
+    (set-face-attribute 'org-block nil    :foreground nil :inherit 'fixed-pitch)
+    (set-face-attribute 'org-table nil    :inherit 'fixed-pitch)
+    (set-face-attribute 'org-formula nil  :inherit 'fixed-pitch)
+    (set-face-attribute 'org-code nil     :inherit '(shadow fixed-pitch))
+    (set-face-attribute 'org-table nil    :inherit '(shadow fixed-pitch))
+    (set-face-attribute 'org-verbatim nil :inherit '(shadow fixed-pitch))
+    (set-face-attribute 'org-special-keyword nil :inherit '(font-lock-comment-face fixed-pitch))
+    (set-face-attribute 'org-meta-line nil :inherit '(font-lock-comment-face fixed-pitch))
+    (set-face-attribute 'org-checkbox nil  :inherit 'fixed-pitch)
+    (set-face-attribute 'line-number nil :inherit 'fixed-pitch)
+    (set-face-attribute 'line-number-current-line nil :inherit 'fixed-pitch)
+    (setq org-log-done 'time)
+    (setq org-log-into-drawer t)
+    (setq org-todo-keywords
+    	'((sequence "TODO(t)" "ACTIVE(a)" "DONE(d)")))
+    )
+
+  ;; Funtion that makes sure to use the correct font for specific types of text within an org file (like code)
+  (add-hook 'org-mode-hook #'my-org-faces)
+
+  ;; Org mode bullets instead of default asterisk  
+  (use-package org-bullets
+    :hook (org-mode . org-bullets-mode)
+    :custom
+    (org-bullets-bullet-list '("◉" "○" "●" "○" "●" "○" "●")))
+
+  ;; Add a convenience shortcut to quickly link to specific headings within other org files
+  (global-set-key (kbd "C-c l") 'org-store-link)
+  (global-set-key (kbd "C-c C-l") 'org-insert-link)
+
+#+end_src
+** Doom Modeline
+#+begin_src emacs-lisp
+  (use-package doom-modeline
+    :ensure t
+    :init (doom-modeline-mode 1))
+#+end_src
+
+* Other Packages
+** Projectile
+I have my projects in the directory "~/src"; change this to wherever you store your programming projects. 
+
+#+begin_src emacs-lisp
+
+  (use-package projectile
+    :diminish projectile-mode
+    :config (projectile-mode)
+    :bind-keymap
+    ("C-c p" . projectile-command-map)
+    :init
+    ;; NOTE: Set this to the folder where you keep your Git repos!
+    (let ((src-dir (expand-file-name "src" sr/home-dir)))
+      (when (file-directory-p src-dir)
+        (setq projectile-project-search-path (list src-dir))))
+    (setq projectile-switch-project-action #'projectile-dired))
+
+#+end_src
+
+** Magit
+#+begin_src emacs-lisp
+
+  (use-package magit
+    :commands magit-status
+    :custom
+    (magit-display-buffer-function #'magit-display-buffer-same-window-except-diff-v1))
+
+#+end_src
+
+** Theme
+#+begin_src emacs-lisp
+(use-package doom-themes
+    :init (load-theme 'doom-gruvbox t))
+#+end_src
+
+** Dired
+
+#+begin_src emacs-lisp
+
+  (use-package dired
+    :ensure nil
+    :commands (dired dired-jump)
+    :bind (("C-x C-j" . dired-jump))
+    :custom ((dired-listing-switches "-agho --group-directories-first")))
+
+  (use-package nerd-icons-dired
+    :hook
+    (dired-mode . nerd-icons-dired-mode))
+
+  (use-package dired-open
+    :commands (dired dired-jump)
+    :config
+    ;; Doesn't work as expected!
+    ;;(add-to-list 'dired-open-functions #'dired-open-xdg t)
+    (setq dired-open-extensions '(("png" . "feh")
+                                  ("mkv" . "mpv"))))
+
+  (use-package dired-hide-dotfiles
+    :hook (dired-mode . dired-hide-dotfiles-mode))
+
+  ;; Make gc pauses faster by decreasing the threshold.
+  (setq gc-cons-threshold (* 2 1000 1000))
+
+#+end_src
+
+** Custom Variables
+
+#+begin_src emacs-lisp
+
+  (custom-set-variables
+   ;; custom-set-variables was added by Custom.
+   ;; If you edit it by hand, you could mess it up, so be careful.
+   ;; Your init file should contain only one such instance.
+   ;; If there is more than one, they won't work right.
+   '(package-selected-packages nil))
+  (custom-set-faces
+   ;; custom-set-faces was added by Custom.
+   ;; If you edit it by hand, you could mess it up, so be careful.
+   ;; Your init file should contain only one such instance.
+   ;; If there is more than one, they won't work right.
+   )
+
+  ;; This is a test for saving hook!
+#+end_src
+
+* Org
+#+begin_src emacs-lisp
+  ;; Update the below with programming language support for org mode files
+  (org-babel-do-load-languages
+   'org-babel-load-languages
+   '((C . t)
+     (python . t)))
+#+end_src
+* Windowing
+Switching between windows is done through replacing the default bindings for text selection. This is mainly due to me using C-SPC for that instead of the defaults given. 
+#+begin_src emacs-lisp
+
+  (global-set-key (kbd "C-S-p") 'windmove-up)
+  (global-set-key (kbd "C-S-n") 'windmove-down)
+  (global-set-key (kbd "C-S-b") 'windmove-left)
+  (global-set-key (kbd "C-S-f") 'windmove-right)
+
+#+end_src
+
+* Local Web Server
+When developing a web app, this is a nice tool to get a local server running quickly.
+#+begin_src emacs-lisp
+  (use-package simple-httpd :ensure t)
+#+end_src
+
+* Powershell
+This is windows specific, allowing for running powershell within a buffer. 
+#+begin_src emacs-lisp
+     ;; powershell.el, version 0.1
+  ;;
+  ;; Author: Dino Chiesa
+  ;; Thu, 10 Apr 2008  11:10
+  ;;
+  ;; Run Windows PowerShell v1.0 as an inferior shell within emacs. Tested with emacs v22.2.
+  ;;
+  ;; TODO:
+  ;;  test what happens when you expand the window size beyond the maxWindowWidth for the RawUI
+  ;;  make everything configurable (Powershell exe, initial args, powershell prompt regexp)
+  ;;  implement powershell launch hooks
+  ;;  prevent backspace from deleting the powershell prompt? (do other shells do this?)
+  ;;
+
+  (require 'shell)
+
+
+  (defun powershell-gen-window-width-string ()
+    (concat  "$a = (Get-Host).UI.RawUI\n" 
+              "$b = $a.WindowSize\n"
+              "$b.Width = " (number-to-string  (window-width)) "\n"
+              "$a.BufferSize = $b\n"
+              "$a.WindowSize = $b")
+    )
+    
+
+  (defvar powershell-prompt-pattern  "PS [^#$%>]+>" 
+    "Regexp for powershell prompt.  This isn't really used, because I couldn't figure out how to get it to work."
+    )
+
+  (defgroup powershell nil
+    "Running shell from within Emacs buffers."
+    :group 'processes
+    )
+
+
+  (defcustom powershell-need-rawui-resize t
+    "set when powershell needs to be resized"
+    :group 'powershell
+  )
+
+  ;;;###autoload
+  (defun powershell (&optional buffer)
+    "Run an inferior powershell, by invoking the shell function. See the help for shell for more details.
+  \(Type \\[describe-mode] in the shell buffer for a list of commands.)"
+    (interactive
+     (list
+      (and current-prefix-arg
+           (read-buffer "Shell buffer: "
+                        (generate-new-buffer-name "*PowerShell*")))))
+    ; get a name for the buffer
+    (setq buffer (get-buffer-create (or buffer "*PowerShell*")))
+
+    (let (
+          (tmp-shellfile explicit-shell-file-name)
+          )
+                                          ; set arguments for the powershell exe.
+                                          ; This needs to be tunable.
+      (setq explicit-shell-file-name
+            (or (executable-find "powershell.exe")
+                (expand-file-name "System32/WindowsPowerShell/v1.0/powershell.exe"
+                                  (or (getenv "SystemRoot") "C:/Windows"))))
+      (setq explicit-powershell.exe-args '("-Command" "-" )) ; interactive, but no command prompt
+    
+                                          ; launch the shell
+      (shell buffer)
+
+      ; restore the original shell
+      (if explicit-shell-file-name
+          (setq explicit-shell-file-name tmp-shellfile)
+        )
+      )
+    
+    (let (
+          (proc (get-buffer-process buffer))
+          )
+      
+      ; This sets up the powershell RawUI screen width. By default,
+      ; the powershell v1.0 assumes terminal width of 80 chars.
+      ;This means input gets wrapped at the 80th column.  We reset the
+      ; width of the PS terminal to the window width. 
+      (add-hook 'window-size-change-functions 'powershell-window-size-changed)
+
+      (powershell-window-size-changed)
+      
+      ; ask for initial prompt
+      (comint-simple-send proc "prompt")
+      )
+
+    ; hook the kill-buffer action so we can kill the inferior process?
+    (add-hook 'kill-buffer-hook 'powershell-delete-process)
+
+    ; wrap the comint-input-sender with a PS version
+    ; must do this after launching the shell! 
+    (make-local-variable 'comint-input-sender)
+    (setq comint-input-sender 'powershell-simple-send)
+
+    ; set a preoutput filter for powershell.  This will trim newlines after the prompt.
+    (add-hook 'comint-preoutput-filter-functions 'powershell-preoutput-filter-for-prompt)
+
+    ;(run-hooks 'powershell-launch-hook)
+
+    ; return the buffer created
+    buffer
+  )
+
+
+  (defun powershell-window-size-changed (&optional frame)
+    ; do not actually resize here. instead just set a flag.
+    (setq powershell-need-rawui-resize t)
+  )
+
+
+
+  (defun powershell-delete-process (&optional proc)
+    (or proc
+        (setq proc (get-buffer-process (current-buffer))))
+    (and (processp proc)
+         (delete-process proc))
+    )
+
+
+
+  ;; This function trims the newline from the prompt that we
+  ;; get back from powershell.  It is set into the preoutput
+  ;; filters, so the newline is trimmed before being put into
+  ;; the output buffer.
+  (defun powershell-preoutput-filter-for-prompt (string)
+     (if
+         ; not sure why, but I have not succeeded in using a variable here???  
+         ;(string-match  powershell-prompt-pattern  string)
+
+         (string-match  "PS [^#$%>]+>" string)
+         (substring string 0 -1)
+       
+       string
+
+       )
+     )
+
+
+
+  (defun powershell-simple-send (proc string)
+    "Override of the comint-simple-send function, specific for powershell.
+  This just sends STRING, plus the prompt command. Normally powershell is in
+  noninteractive model when run as an inferior shell with stdin/stdout
+  redirected, which is the case when running as a shell within emacs.
+  This function insures we get and display the prompt. "
+    ; resize if necessary. We do this by sending a resize string to the shell,
+    ; before sending the actual command to the shell. 
+    (if powershell-need-rawui-resize
+        (and
+         (comint-simple-send proc (powershell-gen-window-width-string))
+         (setq powershell-need-rawui-resize nil)
+         )
+      )
+    (comint-simple-send proc string)
+    (comint-simple-send proc "prompt")
+  )
+
+   (autoload 'powershell "powershell" "Run powershell as a shell within emacs." t) 
+#+end_src
+* Optional Packages
+Here are some packages that are based on some popular third-party applications.
+
+** Charting
+I hesitated to include the package that is very useful for making diagrams. I don't want to have NodeJS be a required dependency to use my configuration, but for my personal set up, I do make heavy use of MermaidJS. It works pretty well, and has nice org-mode support. 
+1. First, install NodeJS
+2. Install mermaid-cli via npm globally: ~npm install -g @mermaid-js/mermaid-cli~
+3. Include the following in your init.el (or emacs.org file): ~(use-package ob-mermaid)~
+4. Instructions on how to use ob-mermaid (or if you need assistance with it's emacs integration) can be found on the [[https://github.com/arnm/ob-mermaid][GitHub]] page for the dependency.
+
+More information on MermaidJS can be found [[https://mermaid.js.org/][here]].
+
+#+begin_src emacs-lisp
+(use-package ob-mermaid)
+#+end_src
